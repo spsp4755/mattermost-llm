@@ -91,6 +91,7 @@ export default function Doc2VLLMBotPost(props: Props) {
                 channelID={props.post.channel_id}
                 message={parts.body}
                 postID={props.post.id}
+                rootID={props.post.root_id || props.post.id}
                 showCursor={generating && !precontent}
             />
             {parts.reasoning && props.post?.props?.doc2vllm_show_reasoning === true && (

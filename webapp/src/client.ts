@@ -178,6 +178,26 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     return data as T;
 }
 
+// Posts a reply as the signed-in user. A reply in a bot thread re-triggers the bot (server/plugin.go thread state).
+export async function sendThreadReply(channelID: string, rootID: string, message: string) {
+    const csrf = document.cookie.split('; ').find((item) => item.startsWith('MMCSRF='))?.slice('MMCSRF='.length) || '';
+    const response = await fetch(`${siteURL || window.location.origin}/api/v4/posts`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            'X-CSRF-Token': csrf,
+        },
+        body: JSON.stringify({channel_id: channelID, root_id: rootID, message}),
+    });
+    if (!response.ok) {
+        const data = await response.json().catch(() => ({})) as {message?: string};
+        throw new Error(data.message || '답글을 보내지 못했습니다.');
+    }
+    return response.json();
+}
+
 export async function getStatus() {
     return request<PluginStatus>('/status');
 }

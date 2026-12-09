@@ -3,11 +3,14 @@ import mermaid from 'mermaid/dist/mermaid.esm.min.mjs';
 type MermaidModule = typeof mermaid;
 
 export type RenderableMessageSegment = {
-    kind: 'text' | 'mermaid';
+    kind: 'text' | 'mermaid' | 'openui';
     content: string;
 };
 
-const mermaidFencePattern = /```mermaid[\t ]*\n([\s\S]*?)\n```/gi;
+const renderableFencePattern = /```(mermaid|openui-lang|openui)[\t ]*\n([\s\S]*?)\n```/gi;
+
+// While streaming, an openui block is rendered before its closing fence arrives.
+const unclosedOpenUIFencePattern = /```(?:openui-lang|openui)[\t ]*\n([\s\S]*)$/i;
 let initializedThemeKey = '';
 
 export function containsCompleteMermaidFence(message: string) {
@@ -30,13 +33,14 @@ export function normalizeRenderableMessage(message: string) {
 export function splitRenderableMessage(message: string): RenderableMessageSegment[] {
     const segments: RenderableMessageSegment[] = [];
     const text = normalizeRenderableMessage(message);
-    const matcher = new RegExp(mermaidFencePattern);
+    const matcher = new RegExp(renderableFencePattern);
 
     let lastIndex = 0;
     let match = matcher.exec(text);
     while (match) {
         const fullMatch = match[0];
-        const definition = (match[1] || '').trim();
+        const kind = match[1].toLowerCase() === 'mermaid' ? 'mermaid' : 'openui';
+        const definition = (match[2] || '').trim();
         const matchIndex = match.index;
 
         if (matchIndex > lastIndex) {
@@ -48,7 +52,7 @@ export function splitRenderableMessage(message: string): RenderableMessageSegmen
 
         if (definition) {
             segments.push({
-                kind: 'mermaid',
+                kind,
                 content: definition,
             });
         } else {
@@ -63,10 +67,17 @@ export function splitRenderableMessage(message: string): RenderableMessageSegmen
     }
 
     if (lastIndex < text.length) {
-        segments.push({
-            kind: 'text',
-            content: text.slice(lastIndex),
-        });
+        const rest = text.slice(lastIndex);
+        const unclosed = rest.match(unclosedOpenUIFencePattern);
+        if (unclosed && unclosed.index !== undefined) {
+            segments.push({kind: 'text', content: rest.slice(0, unclosed.index)});
+            segments.push({kind: 'openui', content: unclosed[1]});
+        } else {
+            segments.push({
+                kind: 'text',
+                content: rest,
+            });
+        }
     }
 
     if (segments.length === 0) {
@@ -74,7 +85,7 @@ export function splitRenderableMessage(message: string): RenderableMessageSegmen
     }
 
     return segments.filter((segment, index) => (
-        segment.kind === 'mermaid' ||
+        segment.kind !== 'text' ||
         segment.content !== '' ||
         index === segments.length - 1
     ));

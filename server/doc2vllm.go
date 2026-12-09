@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/x509"
+	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -40,6 +41,12 @@ Format answers like a modern AI assistant, using Mattermost-flavored Markdown:
 - Use concise node labels (about 20 characters); keep details in the accompanying text. Include accTitle and accDescr when supported for a useful accessible title and description. Never invent chart numbers: use only supplied data.
 - Do not use frontmatter, init directives, external links, custom styles, scripts or interactive handlers. The application supplies consistent colors and typography.
 - Briefly explain the diagram in one sentence before or after it. Include a short text takeaway so the explanation also works without the diagram.`
+
+// openUIFormattingGuide is generated from webapp/src/openui/library.tsx.
+// Regenerate with: cd webapp && UPDATE_OPENUI_PROMPT=1 npx jest openui
+//
+//go:embed openui_prompt.md
+var openUIFormattingGuide string
 
 const defaultDoc2VLLMConnectionProbePrompt = "Reply with the exact text: connection ok"
 
@@ -414,6 +421,9 @@ func buildDoc2VLLMChatRequest(
 
 func buildDoc2VLLMSystemPrompt(bot BotDefinition, documentContext string, hasAttachment bool) string {
 	prompt := buildBaseDoc2VLLMSystemPrompt(bot, documentContext, hasAttachment)
+	if bot.effectiveOutputMode() == "openui" {
+		return strings.TrimSpace(prompt + "\n\n[Response formatting]\n" + openUIFormattingGuide)
+	}
 	if bot.usesAutomaticDiagrams() {
 		return strings.TrimSpace(prompt + "\n\n" + richFormattingGuide)
 	}

@@ -419,6 +419,7 @@ export default function ConfigSetting(props: Props) {
                                     <Field label={T.outputMode}>
                                         <select disabled={disabled} style={field} value={bot.output_mode} onChange={(e) => updateBot(bot.local_id, {output_mode: text(e.target.value) || 'markdown'})}>
                                             <option value='rich'>{'rich (markdown + 다이어그램)'}</option>
+                                            <option value='openui'>{'openui (markdown + 표/차트 UI)'}</option>
                                             <option value='markdown'>{'markdown'}</option>
                                             <option value='text'>{'text'}</option>
                                             <option value='json'>{'json'}</option>

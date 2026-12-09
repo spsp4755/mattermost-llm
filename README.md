@@ -39,6 +39,19 @@ Mobile clients do not run webapp plugins, so they still show the plain Markdown 
 
 See the [v0.3.0 administrator guide and validation notes](docs/operations/0.3.0-chat-experience.md) for thinking generation controls, automatic reply threads, compatibility and limitations.
 
+## Generative UI (`openui` output mode)
+
+Set a bot's `output_mode` to `openui` to let the model add one interactive UI block to its Markdown answer, using [OpenUI](https://github.com/thesysdev/openui) Lang in a ```` ```openui-lang ```` fence. The model decides per answer: greetings and plain explanations stay Markdown, while data, comparisons and plans get UI.
+
+- Layout: `Stack`, `Card`, `Columns`, `Tabs`, `Accordion`
+- Text: `Heading`, `Text`, `List`, `Callout`, `Tags`, `KeyValue`, `Code` (copy button)
+- Data: `Metric`, `Progress`, `Table` (click-to-sort, CSV copy), `BarChart`, `LineChart`, `PieChart`, `Timeline`
+- Interaction: `SuggestedReplies` buttons post a follow-up question into the bot thread, which the bot answers like any thread reply
+
+Blocks render progressively while streaming. If the model emits invalid OpenUI Lang, the valid part still renders and the source stays available under "원본 보기". Charts are plain SVG/CSS, so nothing is loaded from the network. Web and desktop only: mobile clients show the raw block.
+
+The system prompt for this mode is generated from `webapp/src/openui/library.tsx` into `server/openui_prompt.md` (embedded in the server binary). After changing components, regenerate it with `cd webapp && UPDATE_OPENUI_PROMPT=1 npx jest openui`. See the [v0.4.0 guide](docs/operations/0.4.0-openui.md).
+
 ## Request Shape
 
 The plugin sends OpenAI-compatible chat completion requests. Text bots use plain `messages[].content` strings, while multimodal bots use `messages[].content[]` parts with `text` plus `image_url`.

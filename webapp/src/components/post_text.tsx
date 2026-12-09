@@ -6,6 +6,7 @@ import type {GlobalState} from '@mattermost/types/store';
 import type {Team} from '@mattermost/types/teams';
 
 import MermaidDiagram from './mermaid_diagram';
+import OpenUIBlock from './openui_block';
 
 import {splitRenderableMessage} from '../mermaid_rendering';
 
@@ -26,6 +27,7 @@ type Props = {
     message: string;
     channelID: string;
     postID: string;
+    rootID?: string;
     showCursor?: boolean;
 };
 
@@ -34,7 +36,7 @@ type PostUtils = {
     messageHtmlToComponent: (value: string, options: Record<string, unknown>) => React.ReactNode;
 };
 
-export default function PostText({message, channelID, postID, showCursor}: Props) {
+export default function PostText({message, channelID, postID, rootID, showCursor}: Props) {
     const channel = useSelector<GlobalState, Channel | undefined>((state) => state.entities.channels.channels[channelID]);
     const team = useSelector<GlobalState, Team | undefined>((state) => state.entities.teams.teams[channel?.team_id || '']);
     const siteURL = useSelector<GlobalState, string | undefined>((state) => state.entities.general.config.SiteURL);
@@ -92,6 +94,18 @@ export default function PostText({message, channelID, postID, showCursor}: Props
                     index={index}
                     key={`${postID}-mermaid-${index}`}
                     postID={postID}
+                />
+            );
+        }
+
+        if (segment.kind === 'openui') {
+            return (
+                <OpenUIBlock
+                    channelID={channelID}
+                    isStreaming={Boolean(showCursor)}
+                    rootID={rootID}
+                    key={`${postID}-openui-${index}`}
+                    source={segment.content}
                 />
             );
         }

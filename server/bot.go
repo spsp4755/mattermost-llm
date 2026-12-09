@@ -309,7 +309,7 @@ func normalizeOutputMode(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "", "markdown":
 		return defaultOutputMode
-	case "text", "json", "rich":
+	case "text", "json", "rich", "openui":
 		return strings.ToLower(strings.TrimSpace(value))
 	default:
 		return defaultOutputMode

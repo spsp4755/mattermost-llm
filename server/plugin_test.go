@@ -1123,3 +1123,15 @@ func TestBuildDoc2VLLMSystemPromptAddsRichFormattingGuide(t *testing.T) {
 	bot.OutputMode = "text"
 	require.Equal(t, "Be concise.", buildDoc2VLLMSystemPrompt(bot, "", false))
 }
+
+func TestBuildDoc2VLLMSystemPromptAddsOpenUIGuide(t *testing.T) {
+	bot, err := (BotDefinition{Username: "ui-bot", Mode: "chat", OutputMode: "openui", OCRPrompt: "Be concise."}).normalize()
+	require.NoError(t, err)
+	require.Equal(t, "openui", bot.OutputMode)
+
+	prompt := buildDoc2VLLMSystemPrompt(bot, "", false)
+	require.True(t, strings.HasPrefix(prompt, "Be concise."))
+	require.Contains(t, prompt, "```openui-lang")
+	require.Contains(t, prompt, "BarChart(")
+	require.NotContains(t, prompt, "```mermaid")
+}
