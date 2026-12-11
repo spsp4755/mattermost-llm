@@ -1,6 +1,6 @@
 module github.com/spsp4755/mattermost-llm
 
-go 1.26.12
+go 1.27.5
 
 require (
 	github.com/google/uuid v1.6.0
