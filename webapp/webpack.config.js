@@ -8,14 +8,9 @@ const PLUGIN_ID = require('../plugin.json').id;
 const NPM_TARGET = process.env.npm_lifecycle_event; //eslint-disable-line no-process-env
 const isDev = NPM_TARGET === 'debug' || NPM_TARGET === 'debug:watch';
 
-const plugins = [
-    // Mattermost 10.11 supplies React 17. Keep OpenUI on the host renderer.
-    new webpack.NormalModuleReplacementPlugin(/^react$/, (resource) => {
-        if (resource.context.includes(path.join('node_modules', '@openuidev', 'react-lang') + path.sep)) {
-            resource.request = path.resolve(__dirname, 'src/openui/react_compat.js');
-        }
-    }),
-];
+const openUIPath = path.join(__dirname, 'node_modules', '@openuidev', 'react-lang');
+const plugins = [];
+
 if (NPM_TARGET === 'build:watch' || NPM_TARGET === 'debug:watch') {
     plugins.push({
         apply: (compiler) => {
@@ -51,6 +46,15 @@ const config = {
     module: {
         rules: [
             {
+                // The OpenUI renderer needs React 18 hooks on Mattermost's React 17 host.
+                include: openUIPath,
+                resolve: {
+                    alias: {
+                        react$: path.join(__dirname, 'src/openui/react_compat.js'),
+                    },
+                },
+            },
+            {
                 test: /\.(js|jsx|ts|tsx)$/,
                 exclude: /node_modules/,
                 use: {
@@ -81,15 +85,23 @@ const config = {
             },
         ],
     },
-    externals: {
-        react: 'React',
-        'react-dom': 'ReactDOM',
-        redux: 'Redux',
-        'react-redux': 'ReactRedux',
-        'prop-types': 'PropTypes',
-        'react-bootstrap': 'ReactBootstrap',
-        'react-router-dom': 'ReactRouterDom',
-    },
+    externals: [
+        ({context, request}, done) => {
+            if (request === 'react' && !context.startsWith(openUIPath + path.sep)) {
+                done(null, 'React');
+                return;
+            }
+            done();
+        },
+        {
+            'react-dom': 'ReactDOM',
+            redux: 'Redux',
+            'react-redux': 'ReactRedux',
+            'prop-types': 'PropTypes',
+            'react-bootstrap': 'ReactBootstrap',
+            'react-router-dom': 'ReactRouterDom',
+        },
+    ],
     output: {
         devtoolNamespace: PLUGIN_ID,
         path: path.join(__dirname, '/dist'),
