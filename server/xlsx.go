@@ -4,12 +4,15 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"path"
 	"sort"
 	"strconv"
 	"strings"
 )
+
+const maxSpreadsheetColumns = 16384
 
 func isXLSXAttachment(attachment botAttachment) bool {
 	mimeType := strings.ToLower(strings.TrimSpace(attachment.MIMEType))
@@ -32,7 +35,7 @@ func extractTextFromXLSXAttachment(attachment botAttachment) (doc2vllmDocumentRe
 		)
 	}
 
-	reader, err := zip.NewReader(bytes.NewReader(attachment.Content), int64(len(attachment.Content)))
+	reader, err := openOfficeArchive(attachment.Content)
 	if err != nil {
 		return doc2vllmDocumentResult{}, newDoc2VLLMCallError(
 			"xlsx_decode_failed",
@@ -92,6 +95,7 @@ func extractTextFromXLSXAttachment(attachment botAttachment) (doc2vllmDocumentRe
 	}
 
 	sections := make([]string, 0, len(sheetFiles))
+	sectionBytes := 0
 	for _, sheetFile := range sheetFiles {
 		content, readErr := readZipFileText(sheetFile)
 		if readErr != nil {
@@ -125,6 +129,10 @@ func extractTextFromXLSXAttachment(attachment botAttachment) (doc2vllmDocumentRe
 		sheetName := sheetNames[sheetFile.Name]
 		if strings.TrimSpace(sheetName) == "" {
 			sheetName = path.Base(sheetFile.Name)
+		}
+		sectionBytes += len(sheetText) + len(sheetName) + len("## Sheet: \n\n\n")
+		if sectionBytes > maxOfficeArchiveBytes {
+			return doc2vllmDocumentResult{}, fmt.Errorf("XLSX workbook exceeds the extracted text limit")
 		}
 		sections = append(sections, strings.TrimSpace("## Sheet: "+sheetName+"\n"+sheetText))
 	}
@@ -225,6 +233,7 @@ func readXLSXSheetNames(filesByName map[string]*zip.File) (map[string]string, er
 func extractSpreadsheetMLText(raw []byte, sharedStrings []string) (string, error) {
 	decoder := xml.NewDecoder(bytes.NewReader(raw))
 	rows := make([]string, 0)
+	rowBytes := 0
 
 	for {
 		token, err := decoder.Token()
@@ -245,6 +254,10 @@ func extractSpreadsheetMLText(raw []byte, sharedStrings []string) (string, error
 			return "", err
 		}
 		if strings.TrimSpace(rowCells) != "" {
+			rowBytes += len(rowCells) + 1
+			if rowBytes > maxOfficeEntryBytes {
+				return "", fmt.Errorf("XLSX worksheet exceeds the extracted text limit")
+			}
 			rows = append(rows, rowCells)
 		}
 	}
@@ -254,6 +267,7 @@ func extractSpreadsheetMLText(raw []byte, sharedStrings []string) (string, error
 
 func parseSpreadsheetRow(decoder *xml.Decoder, sharedStrings []string) (string, error) {
 	values := map[int]string{}
+	textBytes := 0
 	maxCol := -1
 
 	for {
@@ -274,7 +288,15 @@ func parseSpreadsheetRow(decoder *xml.Decoder, sharedStrings []string) (string, 
 			if columnIndex < 0 {
 				columnIndex = maxCol + 1
 			}
-			values[columnIndex] = strings.TrimSpace(cellValue)
+			if columnIndex >= maxSpreadsheetColumns {
+				return "", fmt.Errorf("XLSX cell exceeds the maximum worksheet column")
+			}
+			cellValue = strings.TrimSpace(cellValue)
+			textBytes += len(cellValue) - len(values[columnIndex])
+			if textBytes+maxSpreadsheetColumns > maxOfficeEntryBytes {
+				return "", fmt.Errorf("XLSX row exceeds the extracted text limit")
+			}
+			values[columnIndex] = cellValue
 			if columnIndex > maxCol {
 				maxCol = columnIndex
 			}
@@ -379,6 +401,9 @@ func spreadsheetColumnIndex(cellRef string) int {
 		}
 		found = true
 		index = index*26 + int(ch-'A'+1)
+		if index > maxSpreadsheetColumns {
+			return maxSpreadsheetColumns
+		}
 	}
 	if !found {
 		return -1

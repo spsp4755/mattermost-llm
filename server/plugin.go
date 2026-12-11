@@ -113,8 +113,10 @@ func (p *Plugin) handlePostedMessage(post *model.Post) error {
 	}
 
 	bot, prompt, triggered := p.extractPromptFromMessage(cfg, channel, post.Message)
-	if !triggered && post.RootId != "" {
-		if state, stateErr := p.getThreadConversationState(post.RootId); stateErr == nil && state != nil {
+	if !triggered && post.RootId != "" &&
+		p.client.User.HasPermissionToChannel(postingUser.Id, channel.Id, model.PermissionReadChannel) &&
+		p.validateConversationRoot(post.RootId, channel.Id) == nil {
+		if state, stateErr := p.getThreadConversationState(post.RootId, channel.Id); stateErr == nil && state != nil {
 			bot = cfg.getBotByID(state.BotID)
 			triggered = bot != nil
 		}

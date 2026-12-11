@@ -56,14 +56,7 @@ type executionFailureView struct {
 	RequestURL  string
 	HTTPStatus  int
 	Retryable   bool
-	InputDebug  string
-	OutputDebug string
 	APIDuration time.Duration
-}
-
-type successDebugView struct {
-	Request string
-	Output  string
 }
 
 const doc2vllmBotPostType = "custom_doc2vllm_bot"
@@ -122,6 +115,10 @@ func (p *Plugin) executeBotAndPost(ctx context.Context, request BotRunRequest) (
 	if !p.client.User.HasPermissionToChannel(request.UserID, request.ChannelID, model.PermissionReadChannel) {
 		return nil, fmt.Errorf("user does not have access to the selected channel")
 	}
+	request.RootID = strings.TrimSpace(request.RootID)
+	if err := p.validateConversationRoot(request.RootID, channel.Id); err != nil {
+		return nil, err
+	}
 
 	account, ok := p.getBotAccount(bot.ID)
 	if !ok {
@@ -160,8 +157,8 @@ func (p *Plugin) executeBotAndPost(ctx context.Context, request BotRunRequest) (
 		return nil, err
 	}
 	if len(attachments) == 0 {
-		if strings.TrimSpace(request.RootID) != "" {
-			state, stateErr := p.getThreadConversationState(request.RootID)
+		if request.RootID != "" {
+			state, stateErr := p.getThreadConversationState(request.RootID, channel.Id)
 			if stateErr != nil {
 				failure := describeExecutionFailure(stateErr, true, time.Since(startedAt))
 				if strings.TrimSpace(failure.StageLabel) == "" {
@@ -171,7 +168,7 @@ func (p *Plugin) executeBotAndPost(ctx context.Context, request BotRunRequest) (
 				return nil, stateErr
 			}
 			if state != nil {
-				return p.executeThreadConversation(ctx, cfg, request, *bot, account, channel, progress, startedAt, correlationID)
+				return p.executeThreadConversation(ctx, cfg, request, *bot, account, channel, state, progress, startedAt, correlationID)
 			}
 		}
 		if prompt == "" {
@@ -229,7 +226,6 @@ func (p *Plugin) executeBotAndPost(ctx context.Context, request BotRunRequest) (
 	}
 
 	results := make([]doc2vllmDocumentResult, 0, len(preparedInputs))
-	requestDebugs := make([]doc2vllmRequestDebug, 0, len(preparedInputs))
 	apiDurationTotal := time.Duration(0)
 	for index, preparedInput := range preparedInputs {
 		if preparedInput.DirectResult != nil {
@@ -260,12 +256,10 @@ func (p *Plugin) executeBotAndPost(ctx context.Context, request BotRunRequest) (
 		}
 		apiDurationTotal += apiDuration
 		if invokeErr != nil {
-			invokeErr = attachDoc2VLLMAttemptDebug(invokeErr, requestDebugs)
 			processingFailures = append(processingFailures, newDocumentProcessingFailure(attachment.Name, invokeErr))
 			continue
 		}
 		results = append(results, result)
-		requestDebugs = append(requestDebugs, result.RequestDebugs...)
 	}
 
 	effectivePrompt := strings.TrimSpace(prompt)
@@ -311,9 +305,7 @@ func (p *Plugin) executeBotAndPost(ctx context.Context, request BotRunRequest) (
 	if shouldMaskSensitive {
 		output = truncateString(maskSensitiveContent(output), cfg.MaxOutputLength)
 	}
-	debugView := successDebugView{
-		Request: buildSuccessRequestDebugPayload(requestDebugs, ""),
-	}
+
 	if bot.effectiveMode() == "chat" {
 		chatPrompt := strings.TrimSpace(effectivePrompt)
 		if chatPrompt == "" {
@@ -322,11 +314,10 @@ func (p *Plugin) executeBotAndPost(ctx context.Context, request BotRunRequest) (
 		effectivePrompt = chatPrompt
 
 		response := doc2vllmOCRResponse{}
-		requestDebug := doc2vllmRequestDebug{}
 		var invokeErr error
 		if shouldUseDoc2VLLMStreaming(cfg, *bot) {
 			streamDuration := time.Duration(0)
-			response, requestDebug, streamDuration, _, invokeErr = p.invokeDoc2VLLMConversationStream(
+			response, _, streamDuration, _, invokeErr = p.invokeDoc2VLLMConversationStream(
 				ctx,
 				serviceConfig,
 				*bot,
@@ -345,7 +336,7 @@ func (p *Plugin) executeBotAndPost(ctx context.Context, request BotRunRequest) (
 		}
 		if invokeErr != nil || len(response.Choices) == 0 {
 			invokeStartedAt := time.Now()
-			response, requestDebug, _, _, invokeErr = p.invokeDoc2VLLMConversation(
+			response, _, _, _, invokeErr = p.invokeDoc2VLLMConversation(
 				ctx,
 				serviceConfig,
 				*bot,
@@ -377,9 +368,6 @@ func (p *Plugin) executeBotAndPost(ctx context.Context, request BotRunRequest) (
 			}, invokeErr
 		}
 		output = truncateString(strings.TrimSpace(extractDoc2VLLMResponseText(response)), cfg.MaxOutputLength)
-		debugView = successDebugView{
-			Request: buildSuccessRequestDebugPayload([]doc2vllmRequestDebug{requestDebug}, ""),
-		}
 		if shouldMaskSensitive {
 			output = truncateString(maskSensitiveContent(output), cfg.MaxOutputLength)
 		}
@@ -391,11 +379,10 @@ func (p *Plugin) executeBotAndPost(ctx context.Context, request BotRunRequest) (
 		if vllmErr == nil {
 			_ = p.updateProgressPost(progress, "후처리 실행", "OCR 결과를 후처리 모델로 정리하고 있습니다.", "", startedAt, true)
 			vllmOutput := ""
-			vllmDebug := ""
 			var invokeErr error
 			if cfg.EnableStreaming {
 				streamDuration := time.Duration(0)
-				vllmOutput, vllmDebug, streamDuration, invokeErr = p.invokeVLLMPostProcessStream(ctx, vllmConfig, effectivePrompt, sourceDocumentContext, "", vllmTaskOCRRefine, correlationID, func(content string) error {
+				vllmOutput, _, streamDuration, invokeErr = p.invokeVLLMPostProcessStream(ctx, vllmConfig, effectivePrompt, sourceDocumentContext, "", vllmTaskOCRRefine, correlationID, func(content string) error {
 					return p.updateProgressPost(progress, "후처리 응답 생성 중", "후처리 모델 응답을 받아오고 있습니다.", content, startedAt, false)
 				})
 				apiDurationTotal += streamDuration
@@ -406,28 +393,22 @@ func (p *Plugin) executeBotAndPost(ctx context.Context, request BotRunRequest) (
 			}
 			if invokeErr != nil || vllmOutput == "" {
 				invokeStartedAt := time.Now()
-				vllmOutput, vllmDebug, invokeErr = p.invokeVLLMPostProcess(ctx, vllmConfig, effectivePrompt, sourceDocumentContext, "", vllmTaskOCRRefine, correlationID)
+				vllmOutput, _, invokeErr = p.invokeVLLMPostProcess(ctx, vllmConfig, effectivePrompt, sourceDocumentContext, "", vllmTaskOCRRefine, correlationID)
 				apiDurationTotal += time.Since(invokeStartedAt)
 			}
 			if invokeErr != nil {
 				failure := describeExecutionFailure(invokeErr, true, apiDurationTotal)
 				output = buildVLLMFallbackOutput(output, "vLLM post-processing failed, so the original attachment result is shown instead.")
-				debugView = successDebugView{
-					Request: buildSuccessRequestDebugPayload(requestDebugs, failure.InputDebug),
-					Output:  failure.OutputDebug,
-				}
+
 				p.API.LogWarn("vLLM post-processing failed; falling back to the original attachment result", "correlation_id", correlationID, "bot_id", bot.ID, "error", failure.Message)
 			} else {
 				output = truncateString(vllmOutput, cfg.MaxOutputLength)
-				debugView = successDebugView{
-					Request: buildSuccessRequestDebugPayload(requestDebugs, vllmDebug),
-				}
 			}
 		}
 	}
 
 	_ = p.updateProgressPost(progress, "응답 정리", "최종 답변을 정리하고 있습니다.", "", startedAt, true)
-	post, err := p.postSuccess(channel, request.RootID, account, progressPost(progress), correlationID, output, debugView, apiDurationTotal)
+	post, err := p.postSuccess(channel, request.RootID, account, progressPost(progress), correlationID, output, apiDurationTotal)
 	if err != nil {
 		failure := describeExecutionFailure(err, true, apiDurationTotal)
 		record := newExecutionRecord(request, account.Definition, correlationID, "failed", effectivePrompt, failure.Message, failure.ErrorCode, failure.Retryable, startedAt, time.Now())
@@ -557,9 +538,7 @@ func (p *Plugin) executeInitialTextConversation(
 		output = truncateString(maskSensitiveContent(output), cfg.MaxOutputLength)
 	}
 
-	post, err := p.postSuccess(channel, request.RootID, account, progressPost(progress), correlationID, output, successDebugView{
-		Request: buildSuccessRequestDebugPayload([]doc2vllmRequestDebug{requestDebug}, ""),
-	}, apiDuration)
+	post, err := p.postSuccess(channel, request.RootID, account, progressPost(progress), correlationID, output, apiDuration)
 	if err != nil {
 		record := newExecutionRecord(request, account.Definition, correlationID, "failed", effectivePrompt, err.Error(), "", true, startedAt, time.Now())
 		p.appendExecutionHistory(request.UserID, record)
@@ -606,30 +585,11 @@ func (p *Plugin) executeThreadConversation(
 	bot BotDefinition,
 	account botAccount,
 	channel *model.Channel,
+	state *threadConversationState,
 	progress *botProgressPost,
 	startedAt time.Time,
 	correlationID string,
 ) (*BotRunResult, error) {
-	state, err := p.getThreadConversationState(request.RootID)
-	if err != nil {
-		failure := describeExecutionFailure(err, true, time.Since(startedAt))
-		if strings.TrimSpace(failure.StageLabel) == "" {
-			failure.StageLabel = "대화 상태 확인"
-		}
-		p.finalizeExecutionFailure(cfg, request, account, channel, progress, correlationID, request.Prompt, failure, startedAt)
-		return nil, err
-	}
-	if state == nil {
-		err := fmt.Errorf("start a conversation with @%s before sending a follow-up message in this thread", bot.Username)
-		p.finalizeExecutionFailure(cfg, request, account, channel, progress, correlationID, request.Prompt, executionFailureView{
-			HasFailure:  true,
-			StageLabel:  "질문 확인",
-			Message:     err.Error(),
-			Hint:        "같은 스레드에서 먼저 문서를 OCR 처리한 뒤 후속 질문을 보내 주세요.",
-			APIDuration: time.Since(startedAt),
-		}, startedAt)
-		return nil, err
-	}
 	if state.BotID != "" && !strings.EqualFold(state.BotID, bot.ID) {
 		err := fmt.Errorf("thread conversation is already bound to a different bot")
 		p.finalizeExecutionFailure(cfg, request, account, channel, progress, correlationID, request.Prompt, executionFailureView{
@@ -645,7 +605,7 @@ func (p *Plugin) executeThreadConversation(
 	effectivePrompt := strings.TrimSpace(request.Prompt)
 	apiDuration := time.Duration(0)
 	output := ""
-	debugView := successDebugView{}
+
 	_ = p.updateProgressPost(progress, "질문 확인", "이전 OCR 결과를 바탕으로 후속 질문을 처리하고 있습니다.", "", startedAt, true)
 
 	hasDocumentContext := strings.TrimSpace(state.DocumentContext) != ""
@@ -665,10 +625,9 @@ func (p *Plugin) executeThreadConversation(
 
 		_ = p.updateProgressPost(progress, "답변 생성", "후속 질문에 대한 답변을 생성하고 있습니다.", "", startedAt, true)
 		vllmOutput := ""
-		vllmDebug := ""
 		var invokeErr error
 		if cfg.EnableStreaming {
-			vllmOutput, vllmDebug, apiDuration, invokeErr = p.invokeVLLMPostProcessStream(
+			vllmOutput, _, apiDuration, invokeErr = p.invokeVLLMPostProcessStream(
 				ctx,
 				vllmConfig,
 				effectivePrompt,
@@ -687,7 +646,7 @@ func (p *Plugin) executeThreadConversation(
 		}
 		if invokeErr != nil || vllmOutput == "" {
 			invokeStartedAt := time.Now()
-			vllmOutput, vllmDebug, invokeErr = p.invokeVLLMPostProcess(
+			vllmOutput, _, invokeErr = p.invokeVLLMPostProcess(
 				ctx,
 				vllmConfig,
 				effectivePrompt,
@@ -724,9 +683,6 @@ func (p *Plugin) executeThreadConversation(
 		}
 
 		output = truncateString(strings.TrimSpace(vllmOutput), cfg.MaxOutputLength)
-		debugView = successDebugView{
-			Request: buildSuccessRequestDebugPayload(nil, vllmDebug),
-		}
 	} else {
 		serviceConfig, err := cfg.serviceConfigForBot(bot)
 		if err != nil {
@@ -800,16 +756,13 @@ func (p *Plugin) executeThreadConversation(
 		}
 
 		output = truncateString(strings.TrimSpace(extractDoc2VLLMResponseText(response)), cfg.MaxOutputLength)
-		debugView = successDebugView{
-			Request: buildSuccessRequestDebugPayload([]doc2vllmRequestDebug{requestDebug}, ""),
-		}
 	}
 
 	if bot.shouldMaskSensitiveData(cfg.MaskSensitiveData) {
 		output = truncateString(maskSensitiveContent(output), cfg.MaxOutputLength)
 	}
 	_ = p.updateProgressPost(progress, "응답 정리", "최종 답변을 정리하고 있습니다.", "", startedAt, true)
-	post, err := p.postSuccess(channel, request.RootID, account, progressPost(progress), correlationID, output, debugView, apiDuration)
+	post, err := p.postSuccess(channel, request.RootID, account, progressPost(progress), correlationID, output, apiDuration)
 	if err != nil {
 		record := newExecutionRecord(request, account.Definition, correlationID, "failed", effectivePrompt, err.Error(), "", true, startedAt, time.Now())
 		p.appendExecutionHistory(request.UserID, record)
@@ -1339,7 +1292,7 @@ func (p *Plugin) ensureBotInChannel(channelID, botUserID string) error {
 	return nil
 }
 
-func (p *Plugin) postSuccess(channel *model.Channel, rootID string, account botAccount, existing *model.Post, correlationID, output string, debugView successDebugView, apiDuration time.Duration) (*model.Post, error) {
+func (p *Plugin) postSuccess(channel *model.Channel, rootID string, account botAccount, existing *model.Post, correlationID, output string, apiDuration time.Duration) (*model.Post, error) {
 	props := map[string]any{
 		"from_bot":                 "true",
 		"doc2vllm_bot_id":          account.Definition.ID,
@@ -1347,12 +1300,6 @@ func (p *Plugin) postSuccess(channel *model.Channel, rootID string, account botA
 		"doc2vllm_api_duration_ms": apiDuration.Milliseconds(),
 		"doc2vllm_model":           account.Definition.Model,
 		"doc2vllm_ocr":             "true",
-	}
-	if strings.TrimSpace(debugView.Request) != "" {
-		props["doc2vllm_request_input"] = debugView.Request
-	}
-	if account.Definition.ShowReasoning && strings.TrimSpace(debugView.Output) != "" {
-		props["doc2vllm_response_output"] = debugView.Output
 	}
 	return p.upsertBotPost(channel, rootID, account, existing, buildBotResponseMessage(output, correlationID, apiDuration), props)
 }
@@ -1364,9 +1311,6 @@ func buildVLLMFallbackOutput(documentContext, notice string) string {
 }
 
 func (p *Plugin) postFailure(channel *model.Channel, rootID string, account botAccount, existing *model.Post, correlationID string, failure executionFailureView) (*model.Post, error) {
-	if !account.Definition.ShowReasoning {
-		failure.OutputDebug = ""
-	}
 	return p.upsertBotPost(channel, rootID, account, existing, buildBotFailureMessage(account.Definition, correlationID, failure), map[string]any{
 		"from_bot":                 "true",
 		"doc2vllm_bot_id":          account.Definition.ID,
@@ -1375,8 +1319,6 @@ func (p *Plugin) postFailure(channel *model.Channel, rootID string, account botA
 		"doc2vllm_model":           account.Definition.Model,
 		"doc2vllm_error":           "true",
 		"doc2vllm_error_code":      failure.ErrorCode,
-		"doc2vllm_error_input":     failure.InputDebug,
-		"doc2vllm_error_output":    failure.OutputDebug,
 		"doc2vllm_ocr":             "true",
 	})
 }
@@ -1459,15 +1401,11 @@ func describeExecutionFailure(err error, defaultRetryable bool, apiDuration time
 		return executionFailureView{
 			HasFailure:  true,
 			StageLabel:  "LLM request",
-			Message:     callErr.Error(),
+			Message:     callErr.Summary,
 			ErrorCode:   callErr.Code,
-			Detail:      callErr.Detail,
 			Hint:        callErr.Hint,
-			RequestURL:  callErr.RequestURL,
 			HTTPStatus:  callErr.StatusCode,
 			Retryable:   callErr.Retryable,
-			InputDebug:  callErr.InputDebug,
-			OutputDebug: callErr.OutputDebug,
 			APIDuration: apiDuration,
 		}
 	}
@@ -1477,15 +1415,11 @@ func describeExecutionFailure(err error, defaultRetryable bool, apiDuration time
 		return executionFailureView{
 			HasFailure:  true,
 			StageLabel:  "vLLM 후처리",
-			Message:     vllmErr.Error(),
+			Message:     vllmErr.Summary,
 			ErrorCode:   vllmErr.Code,
-			Detail:      vllmErr.Detail,
 			Hint:        vllmErr.Hint,
-			RequestURL:  vllmErr.RequestURL,
 			HTTPStatus:  vllmErr.StatusCode,
 			Retryable:   vllmErr.Retryable,
-			InputDebug:  vllmErr.InputDebug,
-			OutputDebug: vllmErr.OutputDebug,
 			APIDuration: apiDuration,
 		}
 	}
@@ -1522,34 +1456,11 @@ func buildBotFailureMessage(bot BotDefinition, correlationID string, failure exe
 	if failure.Retryable {
 		lines = append(lines, "", "_재시도 가능:_ 예")
 	}
-	if failure.InputDebug != "" || failure.OutputDebug != "" {
-		lines = append(lines, "", "_하단 '상세' 버튼에서 요청/응답 파라미터를 볼 수 있습니다._")
-	}
 	lines = append(lines, "", fmt.Sprintf("_Correlation ID:_ `%s`", correlationID))
 	if failure.APIDuration > 0 {
 		lines = append(lines, fmt.Sprintf("_LLM API response time:_ `%s`", formatDoc2VLLMAPIDuration(failure.APIDuration)))
 	}
 	return strings.TrimSpace(strings.Join(lines, "\n"))
-}
-
-func buildSuccessRequestDebugPayload(doc2vllmRequestDebugs []doc2vllmRequestDebug, vllmRequestDebug string) string {
-	payload := map[string]any{}
-	if doc2vllmDebug := marshalDoc2VLLMRequestDebugs(doc2vllmRequestDebugs); doc2vllmDebug != "" {
-		var parsed any
-		if err := json.Unmarshal([]byte(doc2vllmDebug), &parsed); err == nil {
-			payload["doc2vllm"] = parsed
-		}
-	}
-	if strings.TrimSpace(vllmRequestDebug) != "" {
-		var parsed any
-		if err := json.Unmarshal([]byte(vllmRequestDebug), &parsed); err == nil {
-			payload["vllm"] = parsed
-		}
-	}
-	if len(payload) == 0 {
-		return ""
-	}
-	return marshalDebugPayload(payload)
 }
 
 func formatDoc2VLLMAPIDuration(duration time.Duration) string {

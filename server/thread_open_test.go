@@ -38,3 +38,16 @@ func TestNewBotJoinsTeamBeforeChannel(t *testing.T) {
 	require.NoError(t, p.ensureBotInChannel(channelID, userID))
 	api.AssertExpectations(t)
 }
+
+func TestValidateConversationRoot(t *testing.T) {
+	api := &plugintest.API{}
+	p := &Plugin{}
+	p.SetAPI(api)
+	channelID := model.NewId()
+	rootID := model.NewId()
+	api.On("GetPost", rootID).Return(&model.Post{Id: rootID, ChannelId: channelID}, nil).Times(2)
+	require.NoError(t, p.validateConversationRoot("", channelID))
+	require.NoError(t, p.validateConversationRoot(rootID, channelID))
+	require.Error(t, p.validateConversationRoot(rootID, model.NewId()))
+	api.AssertExpectations(t)
+}

@@ -1,2 +1,3 @@
 server/manifest.go linguist-generated=true
 webapp/src/manifest.js linguist-generated=true
+server/openui_prompt.md text eol=lf

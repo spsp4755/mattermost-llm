@@ -501,7 +501,9 @@ func newDocumentProcessingFailure(attachmentName string, err error) documentProc
 	if errors.As(err, &callErr) {
 		failure.ErrorCode = strings.TrimSpace(callErr.Code)
 		failure.Message = strings.TrimSpace(callErr.Summary)
-		failure.Detail = strings.TrimSpace(callErr.Detail)
+		if callErr.RequestURL == "" {
+			failure.Detail = strings.TrimSpace(callErr.Detail)
+		}
 		failure.Hint = strings.TrimSpace(callErr.Hint)
 		failure.HTTPStatus = callErr.StatusCode
 		failure.Retryable = callErr.Retryable

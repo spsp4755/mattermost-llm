@@ -8,7 +8,14 @@ const PLUGIN_ID = require('../plugin.json').id;
 const NPM_TARGET = process.env.npm_lifecycle_event; //eslint-disable-line no-process-env
 const isDev = NPM_TARGET === 'debug' || NPM_TARGET === 'debug:watch';
 
-const plugins = [];
+const plugins = [
+    // Mattermost 10.11 supplies React 17. Keep OpenUI on the host renderer.
+    new webpack.NormalModuleReplacementPlugin(/^react$/, (resource) => {
+        if (resource.context.includes(path.join('node_modules', '@openuidev', 'react-lang') + path.sep)) {
+            resource.request = path.resolve(__dirname, 'src/openui/react_compat.js');
+        }
+    }),
+];
 if (NPM_TARGET === 'build:watch' || NPM_TARGET === 'debug:watch') {
     plugins.push({
         apply: (compiler) => {

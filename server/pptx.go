@@ -1,7 +1,6 @@
 package main
 
 import (
-	"archive/zip"
 	"bytes"
 	"encoding/xml"
 	"fmt"
@@ -30,7 +29,7 @@ func extractTextFromPPTXAttachment(attachment botAttachment) (doc2vllmDocumentRe
 		)
 	}
 
-	reader, err := zip.NewReader(bytes.NewReader(attachment.Content), int64(len(attachment.Content)))
+	reader, err := openOfficeArchive(attachment.Content)
 	if err != nil {
 		return doc2vllmDocumentResult{}, newDoc2VLLMCallError(
 			"pptx_decode_failed",

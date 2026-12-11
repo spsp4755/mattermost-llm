@@ -1355,21 +1355,6 @@ func attachDoc2VLLMDebug(err error, requestDebug doc2vllmRequestDebug, responseD
 	return err
 }
 
-func attachDoc2VLLMAttemptDebug(err error, requestDebugs []doc2vllmRequestDebug) error {
-	if err == nil {
-		return nil
-	}
-
-	var callErr *doc2vllmCallError
-	if !errors.As(err, &callErr) {
-		return err
-	}
-
-	copyErr := *callErr
-	copyErr.InputDebug = marshalDoc2VLLMRequestDebugs(requestDebugs)
-	return &copyErr
-}
-
 func (e *doc2vllmCallError) withDebug(requestDebug doc2vllmRequestDebug, responseDebug doc2vllmResponseDebug) *doc2vllmCallError {
 	if e == nil {
 		return nil

@@ -27,7 +27,18 @@ type conversationTurn struct {
 	Content string `json:"content"`
 }
 
-func (p *Plugin) getThreadConversationState(rootID string) (*threadConversationState, error) {
+func (p *Plugin) validateConversationRoot(rootID, channelID string) error {
+	if rootID == "" {
+		return nil
+	}
+	root, appErr := p.API.GetPost(rootID)
+	if appErr != nil || root == nil || root.ChannelId != channelID || root.RootId != "" || root.DeleteAt != 0 {
+		return fmt.Errorf("the selected thread is not available in this channel")
+	}
+	return nil
+}
+
+func (p *Plugin) getThreadConversationState(rootID, channelID string) (*threadConversationState, error) {
 	rootID = strings.TrimSpace(rootID)
 	if rootID == "" {
 		return nil, nil
@@ -44,6 +55,9 @@ func (p *Plugin) getThreadConversationState(rootID string) (*threadConversationS
 	var state threadConversationState
 	if err := json.Unmarshal(data, &state); err != nil {
 		return nil, fmt.Errorf("failed to decode thread conversation state: %w", err)
+	}
+	if state.ChannelID != "" && state.ChannelID != channelID {
+		return nil, fmt.Errorf("saved conversation does not belong to the selected channel")
 	}
 	return &state, nil
 }

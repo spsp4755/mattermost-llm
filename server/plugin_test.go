@@ -829,6 +829,14 @@ func TestSanitizeBotPostPayloadKeepsMattermostSafeSizes(t *testing.T) {
 	require.LessOrEqual(t, utf8.RuneCountInString(safeMessage), mattermostSafePostMessageRunes)
 	require.LessOrEqual(t, countPostPropsRunes(safeProps), mattermostSafePostPropsRunes)
 	require.Contains(t, safeProps, "from_bot")
+	require.NotContains(t, safeProps, "doc2vllm_request_input")
+	require.NotContains(t, safeProps, "doc2vllm_response_output")
+	_, safeProps = sanitizeBotPostPayload("message", map[string]any{
+		"doc2vllm_error_input":  "private prompt",
+		"doc2vllm_error_output": "private provider output",
+	})
+	require.Empty(t, safeProps)
+
 }
 
 func TestExtractTextFromBody(t *testing.T) {
@@ -1134,4 +1142,41 @@ func TestBuildDoc2VLLMSystemPromptAddsOpenUIGuide(t *testing.T) {
 	require.Contains(t, prompt, "```openui-lang")
 	require.Contains(t, prompt, "BarChart(")
 	require.NotContains(t, prompt, "```mermaid")
+}
+
+func TestOfficeArchiveLimits(t *testing.T) {
+	entry := func(size uint64) *zip.File {
+		return &zip.File{FileHeader: zip.FileHeader{UncompressedSize64: size}}
+	}
+	require.NoError(t, checkOfficeArchiveLimits([]*zip.File{entry(123)}))
+	require.Error(t, checkOfficeArchiveLimits([]*zip.File{entry(1 << 30)}))
+	require.Error(t, checkOfficeArchiveLimits([]*zip.File{
+		entry(16 << 20), entry(16 << 20), entry(16 << 20), entry(16 << 20), entry(1),
+	}))
+	require.Error(t, checkOfficeArchiveLimits(make([]*zip.File, 4097)))
+}
+
+func TestPublicFailureOmitsProviderDetails(t *testing.T) {
+	err := newDoc2VLLMCallError("bad_request", "Model rejected the request", "private request preview", "Check model settings", "https://llm.example.test", http.StatusBadRequest, false)
+	failure := describeExecutionFailure(err, true, time.Second)
+	require.Equal(t, "Model rejected the request", failure.Message)
+	require.Equal(t, "Check model settings", failure.Hint)
+	require.Equal(t, http.StatusBadRequest, failure.HTTPStatus)
+	require.Empty(t, failure.Detail)
+	require.Empty(t, failure.RequestURL)
+	documentFailure := newDocumentProcessingFailure("report.docx", err)
+	require.Empty(t, documentFailure.Detail)
+	require.NotContains(t, buildBotFailureMessage(BotDefinition{}, "qa", failure), "private request preview")
+}
+
+func TestSpreadsheetRespectsExcelColumnLimit(t *testing.T) {
+	parse := func(ref string) (string, error) {
+		raw := []byte(`<worksheet><row><c r="` + ref + `" t="inlineStr"><is><t>Value</t></is></c></row></worksheet>`)
+		return extractSpreadsheetMLText(raw, nil)
+	}
+	value, err := parse("XFD1")
+	require.NoError(t, err)
+	require.Equal(t, "Value", value)
+	_, err = parse("XFE1")
+	require.Error(t, err)
 }

@@ -13,8 +13,6 @@ import (
 const (
 	mattermostSafePostMessageRunes = model.PostMessageMaxRunesV2 - 256
 	mattermostSafePostPropsRunes   = 64 * 1024
-	mattermostDebugPropRunes       = 12 * 1024
-	mattermostRetryDebugPropRunes  = 4 * 1024
 )
 
 type botProgressPost struct {
@@ -150,38 +148,15 @@ func (p *Plugin) createBotPost(channel *model.Channel, rootID string, account bo
 func sanitizeBotPostPayload(message string, props map[string]any) (string, map[string]any) {
 	safeMessage := truncateString(strings.ToValidUTF8(strings.TrimSpace(message), ""), mattermostSafePostMessageRunes)
 	safeProps := copyBotPostProps(props)
+	for key, value := range safeProps {
+		if isDoc2VLLMDebugPropKey(key) {
+			delete(safeProps, key)
+		} else if text, ok := value.(string); ok {
+			safeProps[key] = truncateString(strings.ToValidUTF8(text, ""), mattermostSafePostMessageRunes)
+		}
+	}
 	if len(safeProps) == 0 {
 		return safeMessage, nil
-	}
-
-	for key, value := range safeProps {
-		text, ok := value.(string)
-		if !ok {
-			continue
-		}
-		limit := mattermostSafePostMessageRunes
-		if isDoc2VLLMDebugPropKey(key) {
-			limit = mattermostDebugPropRunes
-		}
-		safeProps[key] = truncateString(strings.ToValidUTF8(text, ""), limit)
-	}
-
-	if countPostPropsRunes(safeProps) > mattermostSafePostPropsRunes {
-		for _, key := range []string{"doc2vllm_response_output", "doc2vllm_error_output"} {
-			delete(safeProps, key)
-		}
-	}
-	if countPostPropsRunes(safeProps) > mattermostSafePostPropsRunes {
-		for _, key := range []string{"doc2vllm_request_input", "doc2vllm_error_input"} {
-			if value, ok := safeProps[key].(string); ok {
-				safeProps[key] = truncateString(value, mattermostRetryDebugPropRunes)
-			}
-		}
-	}
-	if countPostPropsRunes(safeProps) > mattermostSafePostPropsRunes {
-		for _, key := range []string{"doc2vllm_request_input", "doc2vllm_error_input"} {
-			delete(safeProps, key)
-		}
 	}
 	if countPostPropsRunes(safeProps) > model.PostPropsMaxUserRunes {
 		safeProps = minimizeBotPostPropsForRetry(safeProps)

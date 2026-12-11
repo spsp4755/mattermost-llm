@@ -18,16 +18,15 @@
     "@babel/preset-env": "7.25.4",
     "@babel/preset-react": "7.24.7",
     "@babel/preset-typescript": "7.24.7",
-    "@babel/runtime": "7.25.6",
+    "@babel/runtime": "7.29.17",
     "@emotion/babel-preset-css-prop": "11.2.0",
     "@emotion/react": "11.9.0",
     "@mattermost/client": "11.1.0",
     "@mattermost/eslint-plugin": "1.1.0-0",
     "@mattermost/types": "11.1.0",
-    "@testing-library/jest-dom": "5.16.1",
+    "@testing-library/jest-dom": "5.17.0",
     "@types/babel__core": "7.20.5",
     "@types/babel__template": "7.4.4",
-    "@types/enzyme": "3.10.11",
     "@types/jest": "27.4.0",
     "@types/node": "20.17.6",
     "@types/react": "18.2.64",
@@ -39,10 +38,8 @@
     "@typescript-eslint/parser": "7.0.2",
     "babel-loader": "9.1.2",
     "babel-plugin-formatjs": "10.3.7",
-    "babel-plugin-typescript-to-proptypes": "2.0.0",
+    "babel-plugin-typescript-to-proptypes": "2.1.0",
     "css-loader": "6.5.1",
-    "enzyme": "3.11.0",
-    "enzyme-to-json": "3.6.2",
     "eslint-plugin-import": "2.31.0",
     "eslint-plugin-react": "7.34.1",
     "eslint-plugin-react-hooks": "4.6.0",
@@ -52,7 +49,7 @@
     "jest": "27.4.7",
     "jest-canvas-mock": "2.3.1",
     "jest-junit": "13.0.0",
-    "react-dom": "18.2.0",
+    "react-dom": "18.3.1",
     "sass": "1.52.3",
     "sass-loader": "13.0.0",
     "style-loader": "3.3.1",
@@ -64,22 +61,22 @@
     "core-js": "3.26.0",
     "mattermost-redux": "11.1.0",
     "mermaid": "12.2.0",
-    "react": "18.2.0",
+    "react": "18.3.1",
     "react-redux": "9.2.0",
     "redux": "5.0.1",
     "typescript": "5.5.4",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "use-sync-external-store": "1.6.0"
   },
   "overrides": {
-    "enzyme-adapter-utils": {
-      "react": "17.0.2",
-      "react-dom": "17.0.2"
-    }
+    "dompurify": "3.5.1",
+    "immutable": "4.3.9",
+    "lodash": "4.18.1",
+    "moment": "2.31.0",
+    "brace-expansion@1": "1.1.22",
+    "minimatch@9": "11.0.12"
   },
   "jest": {
-    "snapshotSerializers": [
-      "<rootDir>/node_modules/enzyme-to-json/serializer"
-    ],
     "testPathIgnorePatterns": [
       "/node_modules/",
       "/non_npm_dependencies/"

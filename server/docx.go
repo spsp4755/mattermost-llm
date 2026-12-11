@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"sort"
 	"strings"
@@ -30,7 +31,7 @@ func extractTextFromDOCXAttachment(attachment botAttachment) (doc2vllmDocumentRe
 		)
 	}
 
-	reader, err := zip.NewReader(bytes.NewReader(attachment.Content), int64(len(attachment.Content)))
+	reader, err := openOfficeArchive(attachment.Content)
 	if err != nil {
 		return doc2vllmDocumentResult{}, newDoc2VLLMCallError(
 			"docx_decode_failed",
@@ -124,13 +125,52 @@ func collectDOCXXMLFiles(files []*zip.File) []*zip.File {
 	return collected
 }
 
+const (
+	maxOfficeEntryBytes   = 16 << 20
+	maxOfficeArchiveBytes = 64 << 20
+	maxOfficeArchiveFiles = 4096
+)
+
+func openOfficeArchive(content []byte) (*zip.Reader, error) {
+	reader, err := zip.NewReader(bytes.NewReader(content), int64(len(content)))
+	if err != nil {
+		return nil, err
+	}
+	if err := checkOfficeArchiveLimits(reader.File); err != nil {
+		return nil, err
+	}
+	return reader, nil
+}
+
+func checkOfficeArchiveLimits(files []*zip.File) error {
+	if len(files) > maxOfficeArchiveFiles {
+		return fmt.Errorf("office archive exceeds the %d-entry limit", maxOfficeArchiveFiles)
+	}
+	var total uint64
+	for _, file := range files {
+		size := file.UncompressedSize64
+		if size > maxOfficeEntryBytes || size > maxOfficeArchiveBytes-total {
+			return fmt.Errorf("office archive exceeds the uncompressed size limit")
+		}
+		total += size
+	}
+	return nil
+}
+
 func readZipFileText(file *zip.File) ([]byte, error) {
 	reader, err := file.Open()
 	if err != nil {
 		return nil, err
 	}
 	defer reader.Close()
-	return io.ReadAll(reader)
+	content, err := io.ReadAll(io.LimitReader(reader, maxOfficeEntryBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(content) > maxOfficeEntryBytes {
+		return nil, fmt.Errorf("office archive entry exceeds the uncompressed size limit")
+	}
+	return content, nil
 }
 
 func extractWordprocessingMLText(raw []byte) (string, error) {

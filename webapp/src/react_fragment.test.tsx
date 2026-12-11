@@ -8,6 +8,5 @@ function generateSomething() {
 }
 
 test('Can test React fragments', () => {
-    expect(React.version).toEqual('18.2.0');
-    expect(generateSomething()).toBeDefined();
+    expect(React.isValidElement(generateSomething())).toBe(true);
 });
